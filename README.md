@@ -95,23 +95,33 @@ python cli.py captable.csv --conversion-algorithm individual # Independent decis
 The library supports flexible CSV formats for cap tables:
 
 ```csv
-Share Class,Stack Order,# Shares,Price,LPMultiple,Participation,Convertible,Participation Cap,AD Type
-Series E,7,1500000,9.00,1,FALSE,TRUE,0,None
-Series D,6,870000,35.00,1,FALSE,TRUE,0,None
-Series C,5,600000,31.00,1,FALSE,TRUE,0,None
-Common,0,650000,1,0,TRUE,FALSE,0,None
+Share Class,Stack Order,# Shares,Price,LPMultiple,Participation,Convertible,Participation Cap,AD Type,Exercise Price
+Series E,7,1500000,9.00,1,FALSE,TRUE,0,WA,
+Series D,6,870000,35.00,1,FALSE,TRUE,0,WA,
+Series C,5,600000,31.00,1,FALSE,TRUE,0,WA,
+Common,0,650000,0.00001,1,FALSE,FALSE,0,WA,
+Vested Opts,0,280000,0.00001,1,FALSE,FALSE,0,WA,0.00001
+ESOP,0,400000,0.00001,1,FALSE,FALSE,0,WA,
+Inv Warrants,0,380000,31.0365,1,FALSE,TRUE,0,WA,31.0365
 ```
 
 **Required Fields:**
 - `Share Class`: Name of the share class
-- `Stack Order`: Priority order (higher = paid first)
+- `Stack Order`: Priority order (higher = paid first)  
 - `# Shares`: Number of shares outstanding
-- `Price`: Price per share at issuance
+- `Price`: Price per share at issuance (for liquidation preference calculation)
 - `LPMultiple`: Liquidation preference multiple (e.g., 1.0 for 1x)
 - `Participation`: TRUE for participating, FALSE for non-participating
 - `Convertible`: TRUE if shares can convert to common
 - `Participation Cap`: Cap multiple for participating shares (0 = no cap)
 - `AD Type`: Anti-dilution type (None, FR, WA)
+- `Exercise Price`: Exercise price for options/warrants (optional)
+
+**Special Share Types:**
+- **Options**: Detected by name containing "Option" or "Vested Opts" - typically low/zero exercise price
+- **Warrants**: Detected by name containing "Warrant" - market-rate exercise price required
+- **ESOP**: Employee stock option pool - treated as common shares
+- **Common**: Standard common shares with no liquidation preference
 
 ## Core Concepts
 
@@ -144,13 +154,36 @@ At insufficient funding, distribution is pro-rated based on liquidation preferen
 
 ## Advanced Features
 
-### Conversion Analysis
+### Options & Warrants
 
-The library automatically determines optimal conversion decisions:
+The library fully supports options and warrants with exercise prices:
 
 ```python
-# Check conversion decisions for each exit value
-conversion_analysis = format_conversion_analysis(calculator, [50_000_000])
+# Options and warrants are automatically detected and handled
+# - Exercise only when profitable (exit value per share > exercise price)  
+# - Exercise cost is what holders pay to participate
+# - Full exit value is distributed among all shareholders
+
+# Different conversion algorithms handle strategic interactions
+calculator.calculate_distribution(exit_value, "nash")      # Nash Equilibrium
+calculator.calculate_distribution(exit_value, "heuristic") # Fast approximation
+calculator.calculate_distribution(exit_value, "individual") # Independent decisions
+```
+
+### Conversion Analysis
+
+The library supports multiple conversion decision algorithms:
+
+```python
+# Nash Equilibrium: Considers strategic interactions between classes
+conversion_analysis = format_conversion_analysis(calculator, [50_000_000], "nash")
+
+# Individual: Each class decides independently  
+conversion_analysis = format_conversion_analysis(calculator, [50_000_000], "individual")
+
+# Heuristic: Fast approximation assuming rational actors
+conversion_analysis = format_conversion_analysis(calculator, [50_000_000], "heuristic")
+
 print(conversion_analysis)
 ```
 
@@ -230,6 +263,12 @@ python cli.py captable.csv --exit-values 15M 1.5B 500K 25000000
 python cli.py captable.csv --summary           # Show cap table summary
 python cli.py captable.csv --detailed          # Detailed step-by-step analysis
 python cli.py captable.csv --conversion-only   # Show only conversion decisions
+
+# Conversion algorithm options:
+python cli.py captable.csv --conversion-algorithm nash       # Nash Equilibrium (default)
+python cli.py captable.csv --conversion-algorithm heuristic  # Fast approximation
+python cli.py captable.csv --conversion-algorithm individual # Independent decisions
+python cli.py captable.csv --conversion-algorithm collective # All convert together
 ```
 
 ## Contributing
