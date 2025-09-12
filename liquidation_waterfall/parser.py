@@ -54,13 +54,34 @@ def parse_cap_table_csv(csv_file_path: str) -> WaterfallCalculator:
             cap_value = row.get('Participation Cap', '0')
             participation_cap = float(cap_value) if cap_value and cap_value != '0' else None
             ad_type_str = row.get('AD Type', 'None')
+            # Parse exercise price from CSV if available
+            exercise_price_raw = row.get('Exercise Price', '')
 
             # Calculate invested amount
             invested = shares * price if price > 0 else 0
 
-            # Determine preference type
+            # Determine preference type and exercise price
+            # Use explicit exercise price from CSV if provided, otherwise infer from context
+            if exercise_price_raw and exercise_price_raw.strip():
+                try:
+                    exercise_price = float(exercise_price_raw)
+                except ValueError:
+                    exercise_price = None
+            else:
+                exercise_price = None
+            
             if series in ['Common', 'ESOP', 'ESOP/Options', 'ESOP/Opts']:
                 preference_type = PreferenceType.COMMON
+            elif 'warrant' in series.lower() or 'Warrant' in series:
+                preference_type = PreferenceType.WARRANT
+                # For warrants, use explicit exercise price or fall back to price
+                if exercise_price is None:
+                    exercise_price = price if price > 0 else None
+            elif 'option' in series.lower() or 'Option' in series or 'Vested Opts' in series:
+                preference_type = PreferenceType.OPTION
+                # For employee options, use explicit exercise price or very low default
+                if exercise_price is None:
+                    exercise_price = price if price > 0.01 else 0
             elif participating:
                 preference_type = PreferenceType.PARTICIPATING
             else:
@@ -85,7 +106,8 @@ def parse_cap_table_csv(csv_file_path: str) -> WaterfallCalculator:
                 priority=priority,
                 stack_order=stack_order,
                 convertible=convertible,
-                anti_dilution_type=ad_type
+                anti_dilution_type=ad_type,
+                exercise_price=exercise_price
             )
 
             calculator.add_share_class(share_class)
@@ -144,13 +166,34 @@ def parse_cap_table_dict(cap_table_data: List[Dict]) -> WaterfallCalculator:
         cap_value = row.get('Participation Cap', '0')
         participation_cap = float(cap_value) if cap_value and cap_value != '0' else None
         ad_type_str = row.get('AD Type', 'None')
+        # Parse exercise price from CSV if available
+        exercise_price_raw = row.get('Exercise Price', '')
 
         # Calculate invested amount
         invested = shares * price if price > 0 else 0
 
-        # Determine preference type
+        # Determine preference type and exercise price
+        # Use explicit exercise price from CSV if provided, otherwise infer from context
+        if exercise_price_raw and exercise_price_raw.strip():
+            try:
+                exercise_price = float(exercise_price_raw)
+            except ValueError:
+                exercise_price = None
+        else:
+            exercise_price = None
+        
         if series in ['Common', 'ESOP', 'ESOP/Options', 'ESOP/Opts']:
             preference_type = PreferenceType.COMMON
+        elif 'warrant' in series.lower() or 'Warrant' in series:
+            preference_type = PreferenceType.WARRANT
+            # For warrants, use explicit exercise price or fall back to price
+            if exercise_price is None:
+                exercise_price = price if price > 0 else None
+        elif 'option' in series.lower() or 'Option' in series or 'Vested Opts' in series:
+            preference_type = PreferenceType.OPTION
+            # For employee options, use explicit exercise price or very low default
+            if exercise_price is None:
+                exercise_price = price if price > 0.01 else 0
         elif participating:
             preference_type = PreferenceType.PARTICIPATING
         else:
@@ -175,7 +218,8 @@ def parse_cap_table_dict(cap_table_data: List[Dict]) -> WaterfallCalculator:
             priority=priority,
             stack_order=stack_order,
             convertible=convertible,
-            anti_dilution_type=ad_type
+            anti_dilution_type=ad_type,
+            exercise_price=exercise_price
         )
 
         calculator.add_share_class(share_class)

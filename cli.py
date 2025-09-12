@@ -10,6 +10,7 @@ preferences, participation rights, and conversion options.
 Usage:
     cli.py cap_table.csv --exit-values 15M 25M 50M 100M
     cli.py cap_table.csv --summary --detailed
+    cli.py cap_table.csv --exit-values 200M --conversion-algorithm individual
 """
 
 import argparse
@@ -80,6 +81,13 @@ Examples:
   %(prog)s captable.csv --exit-values 15M 25M 50M 100M
   %(prog)s captable.csv --summary --detailed
   %(prog)s captable.csv --exit-values 1.5B --detailed
+  %(prog)s captable.csv --exit-values 200M --conversion-algorithm individual
+
+Conversion Algorithms:
+  nash (default): Nash Equilibrium with cycle detection
+  heuristic: Simplified fast approach  
+  individual: Each class decides independently
+  collective: All classes convert together when beneficial
 
 Exit value formats:
   15M, 15m      = 15 million
@@ -119,6 +127,17 @@ Exit value formats:
         action='store_true',
         help='Show only conversion analysis'
     )
+    
+    parser.add_argument(
+        '--conversion-algorithm', 
+        choices=['nash', 'heuristic', 'individual', 'collective'],
+        default='nash',
+        help='Algorithm for conversion decisions: ' +
+             'nash (Nash Equilibrium with cycle detection, default), ' +
+             'heuristic (simplified fast approach), ' +
+             'individual (each class decides independently), ' +
+             'collective (all classes convert together when beneficial)'
+    )
 
     args = parser.parse_args()
 
@@ -150,18 +169,18 @@ Exit value formats:
 
         # Show conversion analysis only
         if args.conversion_only:
-            print(format_conversion_analysis(calculator, exit_values))
+            print(format_conversion_analysis(calculator, exit_values, args.conversion_algorithm))
             return 0
 
         # Show detailed analysis for each exit value
         if args.detailed:
             for exit_value in exit_values:
-                print(format_detailed_analysis(calculator, exit_value))
+                print(format_detailed_analysis(calculator, exit_value, args.conversion_algorithm))
                 print()
         else:
             # Show standard waterfall analysis
-            print(format_waterfall_analysis(calculator, exit_values))
-            print(format_conversion_analysis(calculator, exit_values))
+            print(format_waterfall_analysis(calculator, exit_values, args.conversion_algorithm))
+            print(format_conversion_analysis(calculator, exit_values, args.conversion_algorithm))
 
     except KeyboardInterrupt:
         print("\nOperation cancelled by user", file=sys.stderr)

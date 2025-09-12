@@ -16,9 +16,13 @@ Example usage:
     >>> calc.add_share_class(common)
     >>> calc.add_share_class(preferred)
     >>> 
-    >>> # Calculate distribution
+    >>> # Calculate distribution (default: rational economic behavior)
     >>> distribution = calc.calculate_distribution(5000000)  # $5M exit
     >>> print(distribution)
+    >>> 
+    >>> # Or use individual conversion decisions
+    >>> distribution_individual = calc.calculate_distribution(5000000, individual_conversion_decisions=True)
+    >>> print(distribution_individual)
 """
 
 from .core import (

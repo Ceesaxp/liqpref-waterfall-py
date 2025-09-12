@@ -16,6 +16,8 @@ class PreferenceType(Enum):
     COMMON = "common"
     NON_PARTICIPATING = "non_participating"
     PARTICIPATING = "participating"
+    WARRANT = "warrant"
+    OPTION = "option"
 
 
 class AntiDilutionType(Enum):
@@ -41,6 +43,7 @@ class ShareClass:
         stack_order: Original stack order from cap table
         convertible: Whether shares can convert to common
         anti_dilution_type: Type of anti-dilution protection
+        exercise_price: Exercise price for options/warrants (None for other share types)
     """
     name: str
     shares: int
@@ -52,6 +55,7 @@ class ShareClass:
     stack_order: int = 0  # Stack order from CSV
     convertible: bool = True  # Whether the shares can convert to common
     anti_dilution_type: AntiDilutionType = AntiDilutionType.NONE
+    exercise_price: Optional[float] = None  # Exercise price for options/warrants
 
 
 class WaterfallCalculator:
@@ -83,13 +87,44 @@ class WaterfallCalculator:
     def add_share_class(self, share_class: ShareClass):
         """Add a share class to the cap table."""
         self.share_classes.append(share_class)
+    
+    def _should_exercise_options(self, exit_value: float, share_class: ShareClass) -> bool:
+        """
+        Determine if options/warrants should be exercised based on exit value.
+        
+        Options/warrants should only exercise if:
+        1. They have an exercise price (are actually options/warrants)
+        2. The exit value per share exceeds their exercise price
+        3. They would get more by exercising than staying unexercised
+        
+        Args:
+            exit_value: Total exit proceeds
+            share_class: The option/warrant share class to evaluate
+            
+        Returns:
+            True if options should be exercised, False otherwise
+        """
+        # If no exercise price, treat as regular shares
+        if share_class.exercise_price is None:
+            return True
+            
+        # Only exercise if exit value per share exceeds exercise price
+        total_shares_if_exercised = sum(sc.shares for sc in self.share_classes)
+        exit_value_per_share = exit_value / total_shares_if_exercised
+        
+        return exit_value_per_share > share_class.exercise_price
 
-    def calculate_distribution(self, exit_value: float) -> Dict[str, float]:
+    def calculate_distribution(self, exit_value: float, conversion_algorithm: str = "nash") -> Dict[str, float]:
         """
         Calculate the distribution of exit proceeds among all share classes.
 
         Args:
             exit_value: Total proceeds from the company sale
+            conversion_algorithm: Algorithm to use for conversion decisions:
+                                - "nash": Nash Equilibrium with cycle detection (default)
+                                - "heuristic": Simplified heuristic approach
+                                - "individual": Individual decisions (original --all-or-nothing)
+                                - "collective": All eligible classes convert together
 
         Returns:
             Dictionary mapping share class names to their payout amounts
@@ -97,44 +132,70 @@ class WaterfallCalculator:
         if not self.share_classes:
             return {}
 
-        # For non-participating preferred shares, we need to determine the optimal strategy:
-        # take liquidation preference or convert to common
-        # This requires calculating what they would get in each scenario
-
-        # First, calculate the "all take liquidation preference" scenario
-        distribution_with_lp = self._calculate_with_all_liquidation_preferences(exit_value)
-
-        # Then check if any preferred shares would be better off converting
-        #total_shares = sum(sc.shares for sc in self.share_classes)
-        distribution = {}
-
-        # Check each share class to see if they should convert
-        # We need to check what they would actually get if they converted
-        converting_classes = []
-
-        # Check each non-participating preferred share class to see if they should convert
-        # Participating preferred typically don't convert as they already get both
-        # liquidation preference AND participation
+        # Step 1: Determine which options/warrants should be exercised
+        exercising_options = []
         for share_class in self.share_classes:
-            if (share_class.preference_type == PreferenceType.NON_PARTICIPATING and
-                share_class.convertible):
-                # What would they get with liquidation preference?
-                lp_amount = distribution_with_lp.get(share_class.name, 0)
+            if share_class.preference_type in [PreferenceType.OPTION, PreferenceType.WARRANT]:
+                if self._should_exercise_options(exit_value, share_class):
+                    exercising_options.append(share_class.name)
 
-                # What would they get if they alone converted?
-                # Calculate distribution with just this class converting
-                test_distribution = self._calculate_with_conversions(exit_value, [share_class.name])
-                convert_amount = test_distribution.get(share_class.name, 0)
+        # Step 2: Create effective share classes (exercised options become common)
+        effective_share_classes = []
+        exercise_costs = {}
+        
+        for share_class in self.share_classes:
+            if share_class.name in exercising_options:
+                # Convert to common shares after exercise
+                exercised_class = ShareClass(
+                    name=share_class.name,
+                    shares=share_class.shares,
+                    invested=0,  # No liquidation preference after exercise
+                    preference_type=PreferenceType.COMMON,
+                    convertible=False,
+                    exercise_price=None
+                )
+                effective_share_classes.append(exercised_class)
+                # Track exercise cost for later subtraction
+                if share_class.exercise_price:
+                    exercise_costs[share_class.name] = share_class.shares * share_class.exercise_price
+            elif share_class.preference_type not in [PreferenceType.OPTION, PreferenceType.WARRANT]:
+                effective_share_classes.append(share_class)
+            # Unexercised options/warrants are excluded (get nothing)
 
-                # Only convert if converting gives more
-                if convert_amount > lp_amount:
-                    converting_classes.append(share_class.name)
+        # Step 3: Run liquidation waterfall on FULL exit value with effective classes
+        original_share_classes = self.share_classes
+        self.share_classes = effective_share_classes
 
-        # If anyone is converting, recalculate with those shares as common
+        # Step 4: Determine conversion strategy based on algorithm
+        if conversion_algorithm == "nash":
+            converting_classes = self._find_nash_equilibrium_conversions(exit_value)
+        elif conversion_algorithm == "heuristic":
+            converting_classes = self._find_heuristic_conversions(exit_value)
+        elif conversion_algorithm == "individual":
+            converting_classes = self._find_individual_conversions(exit_value)
+        elif conversion_algorithm == "collective":
+            converting_classes = self._find_collective_conversions(exit_value)
+        else:
+            raise ValueError(f"Unknown conversion algorithm: {conversion_algorithm}")
+
+        # Step 5: Calculate final distribution
         if converting_classes:
             distribution = self._calculate_with_conversions(exit_value, converting_classes)
         else:
-            distribution = distribution_with_lp
+            distribution = self._calculate_with_all_liquidation_preferences(exit_value)
+
+        # Step 6: Exercise costs are not subtracted from distribution
+        # The full exit value is distributed pro-rata among all shareholders
+        # Exercise costs are simply what warrant holders paid to acquire their shares
+
+        # Step 7: Add zero payouts for unexercised options/warrants
+        for share_class in original_share_classes:
+            if (share_class.preference_type in [PreferenceType.OPTION, PreferenceType.WARRANT] and
+                share_class.name not in exercising_options):
+                distribution[share_class.name] = 0
+
+        # Restore original share_classes
+        self.share_classes = original_share_classes
 
         return distribution
 
@@ -345,3 +406,176 @@ class WaterfallCalculator:
                 distribution[share_class.name] = 0
 
         return distribution
+
+    def _find_nash_equilibrium_conversions(self, exit_value: float, max_iterations: int = 20) -> List[str]:
+        """
+        Find Nash equilibrium conversion decisions using iterative best response.
+        Returns list of class names that should convert.
+        """
+        convertible_classes = [sc for sc in self.share_classes
+                             if (sc.preference_type == PreferenceType.NON_PARTICIPATING and sc.convertible)]
+        
+        if not convertible_classes:
+            return []
+        
+        # Track decision history to detect cycles
+        decision_history = []
+        converting = {sc.name: False for sc in convertible_classes}
+        
+        for iteration in range(max_iterations):
+            # Store current state
+            current_state = dict(converting)
+            decision_history.append(current_state)
+            
+            changed = False
+            for share_class in convertible_classes:
+                # What does this class get if they take LP (given others' current decisions)?
+                current_converting = [name for name, converts in converting.items() 
+                                    if converts and name != share_class.name]
+                lp_distribution = self._calculate_with_conversions(exit_value, current_converting)
+                lp_payout = lp_distribution.get(share_class.name, 0)
+                
+                # What do they get if they convert (given others' current decisions)?
+                test_converting = current_converting + [share_class.name]
+                convert_distribution = self._calculate_with_conversions(exit_value, test_converting)
+                convert_payout = convert_distribution.get(share_class.name, 0)
+                
+                # Should they convert?
+                should_convert = convert_payout > lp_payout
+                
+                if should_convert != converting[share_class.name]:
+                    converting[share_class.name] = should_convert
+                    changed = True
+            
+            if not changed:
+                # Nash equilibrium found
+                return [name for name, converts in converting.items() if converts]
+            
+            # Cycle detection - check if we've seen this state before
+            state_tuple = tuple(sorted(current_state.items()))
+            history_tuples = [tuple(sorted(s.items())) for s in decision_history[:-1]]
+            if state_tuple in history_tuples:
+                # Cycle detected - use fallback strategy
+                return self._resolve_conversion_cycle(decision_history, exit_value)
+        
+        # No convergence - use fallback strategy
+        return self._find_individual_conversions(exit_value)
+
+    def _resolve_conversion_cycle(self, decision_history: List[Dict[str, bool]], exit_value: float) -> List[str]:
+        """
+        When cycles are detected, use the state that maximizes total shareholder value.
+        """
+        best_state = []
+        best_total_value = 0
+        
+        unique_states = []
+        seen_states = set()
+        for state in decision_history:
+            state_tuple = tuple(sorted(state.items()))
+            if state_tuple not in seen_states:
+                unique_states.append(state)
+                seen_states.add(state_tuple)
+        
+        for state in unique_states:
+            converting_classes = [name for name, converts in state.items() if converts]
+            distribution = self._calculate_with_conversions(exit_value, converting_classes)
+            total_value = sum(distribution.values())
+            
+            if total_value > best_total_value:
+                best_total_value = total_value
+                best_state = converting_classes
+        
+        return best_state
+
+    def _find_heuristic_conversions(self, exit_value: float) -> List[str]:
+        """
+        Simplified heuristic: Each class converts if they individually benefit,
+        assuming others will also make rational decisions.
+        """
+        convertible_classes = [sc for sc in self.share_classes
+                             if (sc.preference_type == PreferenceType.NON_PARTICIPATING and sc.convertible)]
+        
+        if not convertible_classes:
+            return []
+        
+        # Assume all classes that would individually benefit will convert
+        potential_converters = []
+        for share_class in convertible_classes:
+            # What would they get with LP vs converting alone?
+            lp_distribution = self._calculate_with_all_liquidation_preferences(exit_value)
+            lp_payout = lp_distribution.get(share_class.name, 0)
+            
+            convert_distribution = self._calculate_with_conversions(exit_value, [share_class.name])
+            convert_payout = convert_distribution.get(share_class.name, 0)
+            
+            if convert_payout > lp_payout:
+                potential_converters.append(share_class.name)
+        
+        if not potential_converters:
+            return []
+        
+        # Test if this assumption holds (single validation step)
+        distribution = self._calculate_with_conversions(exit_value, potential_converters)
+        
+        # Verify each converter is still better off
+        validated_converters = []
+        for name in potential_converters:
+            others_converting = [n for n in potential_converters if n != name]
+            lp_dist = self._calculate_with_conversions(exit_value, others_converting)
+            
+            if distribution[name] > lp_dist.get(name, 0):
+                validated_converters.append(name)
+        
+        return validated_converters
+
+    def _find_individual_conversions(self, exit_value: float) -> List[str]:
+        """
+        Individual conversion decisions: Each class decides independently.
+        """
+        convertible_classes = [sc for sc in self.share_classes
+                             if (sc.preference_type == PreferenceType.NON_PARTICIPATING and sc.convertible)]
+        
+        converting_classes = []
+        for share_class in convertible_classes:
+            # What would they get with liquidation preference?
+            lp_distribution = self._calculate_with_all_liquidation_preferences(exit_value)
+            lp_amount = lp_distribution.get(share_class.name, 0)
+
+            # What would they get if they alone converted?
+            test_distribution = self._calculate_with_conversions(exit_value, [share_class.name])
+            convert_amount = test_distribution.get(share_class.name, 0)
+
+            # Only convert if converting gives more
+            if convert_amount > lp_amount:
+                converting_classes.append(share_class.name)
+        
+        return converting_classes
+
+    def _find_collective_conversions(self, exit_value: float) -> List[str]:
+        """
+        Collective conversion decisions: All eligible classes convert together when beneficial.
+        """
+        convertible_classes = [sc for sc in self.share_classes
+                             if (sc.preference_type == PreferenceType.NON_PARTICIPATING and sc.convertible)]
+        
+        if not convertible_classes:
+            return []
+        
+        # What would all convertible classes get if they all converted together?
+        all_convertible_names = [sc.name for sc in convertible_classes]
+        all_convert_distribution = self._calculate_with_conversions(exit_value, all_convertible_names)
+        
+        # What do they get with liquidation preferences?
+        lp_distribution = self._calculate_with_all_liquidation_preferences(exit_value)
+        
+        # Check if ALL convertible classes benefit from collective conversion
+        all_benefit = True
+        for share_class in convertible_classes:
+            lp_amount = lp_distribution.get(share_class.name, 0)
+            convert_amount = all_convert_distribution.get(share_class.name, 0)
+            if convert_amount <= lp_amount:
+                all_benefit = False
+                break
+        
+        # If all classes benefit, they all convert
+        return all_convertible_names if all_benefit else []

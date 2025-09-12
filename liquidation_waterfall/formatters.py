@@ -47,13 +47,14 @@ def format_cap_table_summary(calculator: WaterfallCalculator) -> str:
     return "\n".join(lines)
 
 
-def format_waterfall_analysis(calculator: WaterfallCalculator, exit_values: List[float]) -> str:
+def format_waterfall_analysis(calculator: WaterfallCalculator, exit_values: List[float], conversion_algorithm: str = "nash") -> str:
     """
     Format waterfall analysis for given exit values.
 
     Args:
         calculator: WaterfallCalculator instance with loaded share classes
         exit_values: List of exit values to analyze
+        conversion_algorithm: Algorithm to use for conversion decisions
 
     Returns:
         Formatted string showing waterfall analysis across all exit values
@@ -72,7 +73,7 @@ def format_waterfall_analysis(calculator: WaterfallCalculator, exit_values: List
     # Calculate distributions for each exit value
     all_distributions = []
     for exit_value in exit_values:
-        distribution = calculator.calculate_distribution(exit_value)
+        distribution = calculator.calculate_distribution(exit_value, conversion_algorithm)
         all_distributions.append(distribution)
 
     # Print results for each share class
@@ -100,7 +101,7 @@ def format_waterfall_analysis(calculator: WaterfallCalculator, exit_values: List
     return "\n".join(lines)
 
 
-def format_conversion_analysis(calculator: WaterfallCalculator, exit_values: List[float]) -> str:
+def format_conversion_analysis(calculator: WaterfallCalculator, exit_values: List[float], conversion_algorithm: str = "nash") -> str:
     """
     Format conversion analysis showing which share classes convert at each exit value.
 
@@ -118,7 +119,7 @@ def format_conversion_analysis(calculator: WaterfallCalculator, exit_values: Lis
     # Calculate distributions for each exit value
     all_distributions = []
     for exit_value in exit_values:
-        distribution = calculator.calculate_distribution(exit_value)
+        distribution = calculator.calculate_distribution(exit_value, conversion_algorithm)
         all_distributions.append(distribution)
 
     for i, exit_value in enumerate(exit_values):
@@ -153,7 +154,7 @@ def format_conversion_analysis(calculator: WaterfallCalculator, exit_values: Lis
     return "\n".join(lines)
 
 
-def format_detailed_analysis(calculator: WaterfallCalculator, exit_value: float) -> str:
+def format_detailed_analysis(calculator: WaterfallCalculator, exit_value: float, conversion_algorithm: str = "nash") -> str:
     """
     Format a detailed step-by-step analysis of the waterfall calculation.
 
