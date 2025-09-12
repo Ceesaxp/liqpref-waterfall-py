@@ -384,3 +384,115 @@ def format_investor_detail_analysis(calculator: WaterfallCalculator, exit_value:
                         f"{holding['ownership_pct']:>5.1f}%")
 
     return "\n".join(lines)
+
+
+def format_investor_summary_report(calculator: WaterfallCalculator, exit_values: List[float], conversion_algorithm: str = "nash") -> str:
+    """
+    Format a concise investor summary report across multiple exit values with OTM indicators.
+
+    Args:
+        calculator: WaterfallCalculator instance with loaded share classes
+        exit_values: List of exit values to analyze
+        conversion_algorithm: Algorithm to use for conversion decisions
+
+    Returns:
+        Formatted string showing investor returns across exit values with 'OTM' for zero returns
+    """
+    lines = []
+    lines.append("Investor Summary Report")
+    lines.append("=" * 100)
+
+    # Check if we have investor data
+    has_investor_data = any(sc.has_investor_data() for sc in calculator.share_classes)
+    if not has_investor_data:
+        lines.append("No individual investor data available. Use class-based analysis instead.")
+        return "\n".join(lines)
+
+    # Aggregate all investors across share classes
+    investor_data = {}
+    
+    for sc in calculator.share_classes:
+        if sc.has_investor_data():
+            for holding in sc.investor_holdings:
+                if holding.investor_name not in investor_data:
+                    investor_data[holding.investor_name] = {
+                        'holdings': []
+                    }
+                investor_data[holding.investor_name]['holdings'].append({
+                    'share_class': sc.name,
+                    'shares': holding.shares,
+                    'invested': holding.invested
+                })
+        else:
+            # Handle classes without investor breakdown (treat as single entity)
+            class_name = f"{sc.name} (Class Total)"
+            investor_data[class_name] = {
+                'holdings': [{
+                    'share_class': sc.name,
+                    'shares': sc.shares,
+                    'invested': sc.invested
+                }]
+            }
+
+    # Calculate distributions for each exit value
+    all_distributions = []
+    for exit_value in exit_values:
+        distribution = calculator.calculate_distribution(exit_value, conversion_algorithm)
+        all_distributions.append(distribution)
+
+    # Calculate investor returns for each exit value
+    investor_returns = {}
+    for investor_name in investor_data.keys():
+        investor_returns[investor_name] = []
+        
+        for distribution in all_distributions:
+            total_return = 0
+            
+            for holding in investor_data[investor_name]['holdings']:
+                sc_name = holding['share_class']
+                sc_total_amount = distribution.get(sc_name, 0)
+                
+                # Find the share class to get total shares
+                sc = next((s for s in calculator.share_classes if s.name == sc_name), None)
+                if sc and sc.shares > 0:
+                    # Calculate pro-rata share of class distribution
+                    pro_rata_share = holding['shares'] / sc.shares
+                    investor_amount = sc_total_amount * pro_rata_share
+                    total_return += investor_amount
+            
+            investor_returns[investor_name].append(total_return)
+
+    # Build header with exit values
+    header = f"{'Investor':<30}"
+    for exit_value in exit_values:
+        header += f"${exit_value/1000000:>12.0f}M"
+    lines.append(header)
+    lines.append("=" * 100)
+
+    # Sort investors by their total return at the highest exit value
+    max_exit_returns = [(name, returns[-1]) for name, returns in investor_returns.items()]
+    sorted_investors = sorted(max_exit_returns, key=lambda x: x[1], reverse=True)
+
+    # Display results for each investor
+    for investor_name, _ in sorted_investors:
+        returns = investor_returns[investor_name]
+        row = f"{investor_name:<30}"
+        
+        for return_amount in returns:
+            if return_amount < 1000:  # Less than $1K is considered "out of the money"
+                row += f"{'OTM':>12}"
+            else:
+                row += f"${return_amount/1000000:>11.2f}M"
+        
+        lines.append(row)
+
+    # Add separator and totals
+    lines.append("-" * 100)
+    totals_row = f"{'Total':<30}"
+    for distribution in all_distributions:
+        total = sum(distribution.values())
+        totals_row += f"${total/1000000:>11.2f}M"
+    lines.append(totals_row)
+    lines.append("")
+
+    return "\n".join(lines)

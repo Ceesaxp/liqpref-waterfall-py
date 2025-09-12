@@ -23,7 +23,8 @@ from liquidation_waterfall import (
     format_conversion_analysis,
     format_detailed_analysis,
     format_investor_analysis,
-    format_investor_detail_analysis
+    format_investor_detail_analysis,
+    format_investor_summary_report
 )
 
 
@@ -85,6 +86,7 @@ Examples:
   %(prog)s captable.csv --exit-values 1.5B --detailed
   %(prog)s captable.csv --exit-values 200M --conversion-algorithm individual
   %(prog)s captable.csv --report-by investors --investor-detail
+  %(prog)s captable.csv --report-by investors --investor-summary
   %(prog)s captable.csv --exit-values 100M --report-by investors
 
 Conversion Algorithms:
@@ -157,6 +159,13 @@ Exit value formats:
         help='Show detailed investor breakdown by share class ' +
              '(only applicable with --report-by investors)'
     )
+    
+    parser.add_argument(
+        '--investor-summary',
+        action='store_true',
+        help='Show concise investor summary across exit values with OTM indicators ' +
+             '(only applicable with --report-by investors)'
+    )
 
     args = parser.parse_args()
 
@@ -200,7 +209,11 @@ Exit value formats:
                 args.report_by = 'classes'
             else:
                 # Show investor-based analysis
-                if args.investor_detail:
+                if args.investor_summary:
+                    # Show concise investor summary report
+                    print(format_investor_summary_report(calculator, exit_values, args.conversion_algorithm))
+                    return 0
+                elif args.investor_detail:
                     # Show detailed investor breakdown for each exit value
                     for exit_value in exit_values:
                         print(format_investor_detail_analysis(calculator, exit_value, args.conversion_algorithm))

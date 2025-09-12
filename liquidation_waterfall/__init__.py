@@ -43,7 +43,8 @@ from .formatters import (
     format_conversion_analysis,
     format_detailed_analysis,
     format_investor_analysis,
-    format_investor_detail_analysis
+    format_investor_detail_analysis,
+    format_investor_summary_report
 )
 
 __version__ = "1.0.0"
@@ -61,5 +62,6 @@ __all__ = [
     "format_conversion_analysis",
     "format_detailed_analysis",
     "format_investor_analysis",
-    "format_investor_detail_analysis"
+    "format_investor_detail_analysis",
+    "format_investor_summary_report"
 ]
