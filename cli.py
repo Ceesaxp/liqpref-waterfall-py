@@ -87,6 +87,7 @@ Examples:
   %(prog)s captable.csv --exit-values 200M --conversion-algorithm individual
   %(prog)s captable.csv --report-by investors --investor-detail
   %(prog)s captable.csv --report-by investors --investor-summary
+  %(prog)s captable.csv --report-by investors --investor-summary --full-names
   %(prog)s captable.csv --exit-values 100M --report-by investors
 
 Conversion Algorithms:
@@ -166,6 +167,13 @@ Exit value formats:
         help='Show concise investor summary across exit values with OTM indicators ' +
              '(only applicable with --report-by investors)'
     )
+    
+    parser.add_argument(
+        '--full-names',
+        action='store_true',
+        help='Show full investor names without truncation ' +
+             '(only applicable with --investor-summary)'
+    )
 
     args = parser.parse_args()
 
@@ -211,7 +219,7 @@ Exit value formats:
                 # Show investor-based analysis
                 if args.investor_summary:
                     # Show concise investor summary report
-                    print(format_investor_summary_report(calculator, exit_values, args.conversion_algorithm))
+                    print(format_investor_summary_report(calculator, exit_values, args.conversion_algorithm, args.full_names))
                     return 0
                 elif args.investor_detail:
                     # Show detailed investor breakdown for each exit value
