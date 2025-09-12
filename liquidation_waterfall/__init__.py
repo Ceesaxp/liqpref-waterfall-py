@@ -41,7 +41,9 @@ from .formatters import (
     format_cap_table_summary,
     format_waterfall_analysis,
     format_conversion_analysis,
-    format_detailed_analysis
+    format_detailed_analysis,
+    format_investor_analysis,
+    format_investor_detail_analysis
 )
 
 __version__ = "1.0.0"
@@ -57,5 +59,7 @@ __all__ = [
     "format_cap_table_summary",
     "format_waterfall_analysis", 
     "format_conversion_analysis",
-    "format_detailed_analysis"
+    "format_detailed_analysis",
+    "format_investor_analysis",
+    "format_investor_detail_analysis"
 ]

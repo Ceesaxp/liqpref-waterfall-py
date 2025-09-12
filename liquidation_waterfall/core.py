@@ -28,6 +28,21 @@ class AntiDilutionType(Enum):
 
 
 @dataclass
+class InvestorHolding:
+    """
+    Represents an individual investor's holding within a share class.
+    
+    Attributes:
+        investor_name: Name of the investor
+        shares: Number of shares this investor holds
+        invested: Amount this investor invested
+    """
+    investor_name: str
+    shares: int
+    invested: float
+
+
+@dataclass
 class ShareClass:
     """
     Represents a class of shares with liquidation preferences.
@@ -44,6 +59,7 @@ class ShareClass:
         convertible: Whether shares can convert to common
         anti_dilution_type: Type of anti-dilution protection
         exercise_price: Exercise price for options/warrants (None for other share types)
+        investor_holdings: List of individual investor holdings (empty if no investor data)
     """
     name: str
     shares: int
@@ -56,6 +72,15 @@ class ShareClass:
     convertible: bool = True  # Whether the shares can convert to common
     anti_dilution_type: AntiDilutionType = AntiDilutionType.NONE
     exercise_price: Optional[float] = None  # Exercise price for options/warrants
+    investor_holdings: List[InvestorHolding] = None  # Individual investor holdings
+
+    def __post_init__(self):
+        if self.investor_holdings is None:
+            self.investor_holdings = []
+    
+    def has_investor_data(self) -> bool:
+        """Check if this share class has investor-level data."""
+        return len(self.investor_holdings) > 0
 
 
 class WaterfallCalculator:
@@ -87,6 +112,10 @@ class WaterfallCalculator:
     def add_share_class(self, share_class: ShareClass):
         """Add a share class to the cap table."""
         self.share_classes.append(share_class)
+    
+    def has_investor_data(self) -> bool:
+        """Check if any share class has investor-level data."""
+        return any(sc.has_investor_data() for sc in self.share_classes)
     
     def _should_exercise_options(self, exit_value: float, share_class: ShareClass) -> bool:
         """
@@ -531,6 +560,32 @@ class WaterfallCalculator:
     def _find_individual_conversions(self, exit_value: float) -> List[str]:
         """
         Individual conversion decisions: Each class decides independently.
+        
+        Each share class makes its conversion decision based solely on whether
+        it would receive more value by converting to common shares versus
+        maintaining its liquidation preference, without considering the
+        strategic implications of other classes' decisions.
+        
+        Future Enhancement: Class-wide Conversion Thresholds
+        ====================================================
+        Currently, conversion decisions are made at the individual share class level.
+        A future enhancement could implement class-wide conversion thresholds where
+        a share class only converts if a minimum percentage (e.g., 75%) of investors
+        within that class agree to convert. This would require:
+        
+        1. Extension of InvestorHolding to include conversion preferences
+        2. Addition of conversion_threshold field to ShareClass (default 1.0 = 100%)
+        3. Aggregation logic to count investor conversion decisions within each class
+        4. Modified conversion algorithms to respect class-wide thresholds
+        
+        This enhancement would be particularly relevant for classes with many
+        individual investors who may have different risk tolerances and exit strategies.
+        
+        Args:
+            exit_value: Total exit value to distribute
+            
+        Returns:
+            List of share class names that should convert to common
         """
         convertible_classes = [sc for sc in self.share_classes
                              if (sc.preference_type == PreferenceType.NON_PARTICIPATING and sc.convertible)]

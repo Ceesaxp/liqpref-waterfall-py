@@ -21,7 +21,9 @@ from liquidation_waterfall import (
     format_cap_table_summary,
     format_waterfall_analysis,
     format_conversion_analysis,
-    format_detailed_analysis
+    format_detailed_analysis,
+    format_investor_analysis,
+    format_investor_detail_analysis
 )
 
 
@@ -82,6 +84,8 @@ Examples:
   %(prog)s captable.csv --summary --detailed
   %(prog)s captable.csv --exit-values 1.5B --detailed
   %(prog)s captable.csv --exit-values 200M --conversion-algorithm individual
+  %(prog)s captable.csv --report-by investors --investor-detail
+  %(prog)s captable.csv --exit-values 100M --report-by investors
 
 Conversion Algorithms:
   nash (default): Nash Equilibrium with cycle detection
@@ -138,6 +142,21 @@ Exit value formats:
              'individual (each class decides independently), ' +
              'collective (all classes convert together when beneficial)'
     )
+    
+    parser.add_argument(
+        '--report-by',
+        choices=['classes', 'investors'],
+        default='classes',
+        help='Report aggregation level: classes (default) or investors ' +
+             '(requires investor data in CSV)'
+    )
+    
+    parser.add_argument(
+        '--investor-detail',
+        action='store_true',
+        help='Show detailed investor breakdown by share class ' +
+             '(only applicable with --report-by investors)'
+    )
 
     args = parser.parse_args()
 
@@ -172,6 +191,32 @@ Exit value formats:
             print(format_conversion_analysis(calculator, exit_values, args.conversion_algorithm))
             return 0
 
+        # Check if investor reporting is requested
+        if args.report_by == 'investors':
+            # Check if we have investor data
+            has_investor_data = any(sc.has_investor_data() for sc in calculator.share_classes)
+            if not has_investor_data:
+                print("Warning: No individual investor data found in CSV. Falling back to class-based analysis.", file=sys.stderr)
+                args.report_by = 'classes'
+            else:
+                # Show investor-based analysis
+                if args.investor_detail:
+                    # Show detailed investor breakdown for each exit value
+                    for exit_value in exit_values:
+                        print(format_investor_detail_analysis(calculator, exit_value, args.conversion_algorithm))
+                        print()
+                    return 0
+                elif args.detailed:
+                    # Show detailed investor analysis for each exit value
+                    for exit_value in exit_values:
+                        print(format_investor_detail_analysis(calculator, exit_value, args.conversion_algorithm))
+                        print()
+                else:
+                    # Show standard investor waterfall analysis
+                    print(format_investor_analysis(calculator, exit_values, args.conversion_algorithm))
+                    return 0
+
+        # Default class-based analysis
         # Show detailed analysis for each exit value
         if args.detailed:
             for exit_value in exit_values:

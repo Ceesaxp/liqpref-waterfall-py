@@ -210,3 +210,177 @@ def format_detailed_analysis(calculator: WaterfallCalculator, exit_value: float,
     lines.append(f"{'Total':<35}: ${total/1000000:>8.2f}M")
 
     return "\n".join(lines)
+
+
+def format_investor_analysis(calculator: WaterfallCalculator, exit_values: List[float], conversion_algorithm: str = "nash") -> str:
+    """
+    Format waterfall analysis aggregated by individual investors.
+
+    Args:
+        calculator: WaterfallCalculator instance with loaded share classes
+        exit_values: List of exit values to analyze
+        conversion_algorithm: Algorithm to use for conversion decisions
+
+    Returns:
+        Formatted string showing waterfall analysis by investor across all exit values
+    """
+    lines = []
+    lines.append("Investor Waterfall Analysis")
+    lines.append("=" * 120)
+
+    # Check if we have investor data
+    has_investor_data = any(sc.has_investor_data() for sc in calculator.share_classes)
+    if not has_investor_data:
+        lines.append("No individual investor data available. Use class-based analysis instead.")
+        return "\n".join(lines)
+
+    # Aggregate all investors across share classes
+    investor_data = {}
+    
+    for sc in calculator.share_classes:
+        if sc.has_investor_data():
+            for holding in sc.investor_holdings:
+                if holding.investor_name not in investor_data:
+                    investor_data[holding.investor_name] = {
+                        'total_invested': 0,
+                        'holdings': []
+                    }
+                investor_data[holding.investor_name]['total_invested'] += holding.invested
+                investor_data[holding.investor_name]['holdings'].append({
+                    'share_class': sc.name,
+                    'shares': holding.shares,
+                    'invested': holding.invested
+                })
+        else:
+            # Handle classes without investor breakdown (treat as single entity)
+            class_name = f"{sc.name} (Class Total)"
+            investor_data[class_name] = {
+                'total_invested': sc.invested,
+                'holdings': [{
+                    'share_class': sc.name,
+                    'shares': sc.shares,
+                    'invested': sc.invested
+                }]
+            }
+
+    # Header with exit values
+    header = f"{'Investor':<25} {'Total Invested':<15}"
+    for exit_value in exit_values:
+        header += f"${exit_value/1000000:>12.0f}M"
+    lines.append(header)
+    lines.append("-" * 120)
+
+    # Calculate distributions for each exit value
+    all_distributions = []
+    for exit_value in exit_values:
+        distribution = calculator.calculate_distribution(exit_value, conversion_algorithm)
+        all_distributions.append(distribution)
+
+    # Calculate investor returns
+    for investor_name in sorted(investor_data.keys()):
+        investor = investor_data[investor_name]
+        row = f"{investor_name:<25} ${investor['total_invested']/1000000:<14.2f}M"
+        
+        # For each exit value, sum up this investor's returns across all their holdings
+        for distribution in all_distributions:
+            total_return = 0
+            
+            for holding in investor['holdings']:
+                sc_name = holding['share_class']
+                sc_total_amount = distribution.get(sc_name, 0)
+                
+                # Find the share class to get total shares
+                sc = next((s for s in calculator.share_classes if s.name == sc_name), None)
+                if sc and sc.shares > 0:
+                    # Calculate pro-rata share of class distribution
+                    pro_rata_share = holding['shares'] / sc.shares
+                    investor_amount = sc_total_amount * pro_rata_share
+                    total_return += investor_amount
+            
+            row += f"${total_return/1000000:>12.2f}M"
+        lines.append(row)
+
+    # Print totals
+    lines.append("-" * 120)
+    total_invested = sum(data['total_invested'] for data in investor_data.values())
+    row = f"{'Total':<25} ${total_invested/1000000:<14.2f}M"
+    for distribution in all_distributions:
+        total = sum(distribution.values())
+        row += f"${total/1000000:>12.2f}M"
+    lines.append(row)
+    lines.append("")
+
+    return "\n".join(lines)
+
+
+def format_investor_detail_analysis(calculator: WaterfallCalculator, exit_value: float, conversion_algorithm: str = "nash") -> str:
+    """
+    Format a detailed analysis showing each investor's holdings and returns by share class.
+
+    Args:
+        calculator: WaterfallCalculator instance with loaded share classes
+        exit_value: Single exit value to analyze in detail
+        conversion_algorithm: Algorithm to use for conversion decisions
+
+    Returns:
+        Formatted string showing detailed investor breakdown
+    """
+    lines = []
+    lines.append(f"Detailed Investor Analysis: ${exit_value/1000000:.1f}M Exit")
+    lines.append("=" * 100)
+
+    # Check if we have investor data
+    has_investor_data = any(sc.has_investor_data() for sc in calculator.share_classes)
+    if not has_investor_data:
+        lines.append("No individual investor data available. Use class-based analysis instead.")
+        return "\n".join(lines)
+
+    # Calculate distribution
+    distribution = calculator.calculate_distribution(exit_value, conversion_algorithm)
+
+    # Aggregate all investors
+    investor_data = {}
+    
+    for sc in calculator.share_classes:
+        if sc.has_investor_data():
+            for holding in sc.investor_holdings:
+                if holding.investor_name not in investor_data:
+                    investor_data[holding.investor_name] = {
+                        'total_invested': 0,
+                        'total_return': 0,
+                        'holdings': []
+                    }
+                
+                # Calculate this holding's return
+                sc_total_amount = distribution.get(sc.name, 0)
+                pro_rata_share = holding.shares / sc.shares if sc.shares > 0 else 0
+                holding_return = sc_total_amount * pro_rata_share
+                
+                investor_data[holding.investor_name]['total_invested'] += holding.invested
+                investor_data[holding.investor_name]['total_return'] += holding_return
+                investor_data[holding.investor_name]['holdings'].append({
+                    'share_class': sc.name,
+                    'shares': holding.shares,
+                    'invested': holding.invested,
+                    'return': holding_return,
+                    'ownership_pct': pro_rata_share * 100
+                })
+
+    # Display results
+    for investor_name in sorted(investor_data.keys()):
+        investor = investor_data[investor_name]
+        multiple = investor['total_return'] / investor['total_invested'] if investor['total_invested'] > 0 else 0
+        
+        lines.append(f"\n{investor_name}:")
+        lines.append(f"  Total Invested: ${investor['total_invested']/1000000:.2f}M")
+        lines.append(f"  Total Return:   ${investor['total_return']/1000000:.2f}M ({multiple:.2f}x)")
+        lines.append(f"  Holdings:")
+        lines.append(f"    {'Class':<15} {'Shares':<12} {'Invested':<12} {'Return':<12} {'Own%':<6}")
+        lines.append(f"    {'-'*15} {'-'*12} {'-'*12} {'-'*12} {'-'*6}")
+        
+        for holding in investor['holdings']:
+            lines.append(f"    {holding['share_class']:<15} {holding['shares']:>12,} "
+                        f"${holding['invested']/1000000:>11.2f}M ${holding['return']/1000000:>11.2f}M "
+                        f"{holding['ownership_pct']:>5.1f}%")
+
+    return "\n".join(lines)
