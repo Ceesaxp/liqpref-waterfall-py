@@ -7,7 +7,9 @@ A comprehensive Python library for modeling startup liquidation preferences, inc
 - **Stacked Liquidation Preferences**: Model multiple financing rounds with priority-based payouts
 - **Participation Rights**: Support for participating vs non-participating preferred shares
 - **Participation Caps**: Handle caps on participating preferences (e.g., 2x cap)
-- **Conversion Analysis**: Automatically determine optimal conversion to common shares
+- **Options & Warrants**: Full support for employee options and investor warrants with exercise prices
+- **Nash Equilibrium Conversion**: Advanced conversion decision algorithms including strategic interactions
+- **Multiple Conversion Algorithms**: Nash Equilibrium, heuristic, individual, and collective strategies
 - **Priority Groups**: Pro-rata distribution within same priority levels when multiple shareholders have different terms
 - **CSV Integration**: Parse cap tables from CSV files with flexible formatting
 - **Multiple Output Formats**: Generate summaries, detailed analyses, and conversion reports
@@ -81,6 +83,11 @@ python cli.py captable.csv --detailed
 
 # Show only conversion decisions
 python cli.py captable.csv --conversion-only
+
+# Use different conversion algorithms
+python cli.py captable.csv --conversion-algorithm nash      # Default: Nash Equilibrium
+python cli.py captable.csv --conversion-algorithm heuristic # Fast approximation
+python cli.py captable.csv --conversion-algorithm individual # Independent decisions
 ```
 
 ## CSV Format
