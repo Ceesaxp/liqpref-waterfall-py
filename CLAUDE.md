@@ -1,49 +1,72 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file guides Claude Code (claude.ai/code) when it works in this repository.
 
 ## Project Overview
 
-**liq-pref** is a liquidation preference calculator that models how proceeds from a company sale are distributed among different classes of shareholders based on their liquidation preferences, participation rights, and conversion options.
+**liq-pref** (package `liquidation-preference-waterfall`, v1.0.0) is a pure-stdlib
+Python library and CLI. It models how exit proceeds are split among share classes and
+individual investors. It covers stacked liquidation preferences, participating and
+non-participating preferred, participation caps, options and warrants with exercise
+prices, priority groups, and conversion decisions.
+
+## Layout
+
+- `liquidation_waterfall/core.py`: `PreferenceType` (COMMON, NON_PARTICIPATING,
+  PARTICIPATING, WARRANT, OPTION), `AntiDilutionType`, `InvestorHolding`, `ShareClass`
+  and `WaterfallCalculator`. `calculate_distribution(exit_value, conversion_algorithm)`
+  runs the waterfall. The conversion algorithms are `nash` (the default), `heuristic`,
+  `individual` and `collective`.
+- `liquidation_waterfall/parser.py`: `parse_cap_table_csv()` detects which of two CSV
+  formats it was given:
+  - Class format: `Share Class,Stack Order,# Shares,Price,LPMultiple,Participation,Convertible,Participation Cap,AD Type[,Exercise Price]`
+  - Investor format: the class format with a leading `Investor` column. Rows are
+    grouped into classes that carry `InvestorHolding`s.
+  - `parse_cap_table_dict()` reads the same data from Python dicts.
+- `liquidation_waterfall/formatters.py`: plain-text reports. These are the cap table
+  summary, the waterfall, conversion, detailed and investor analyses, the investor
+  detail and the investor summary report.
+- `cli.py`: argparse front end. It is also exposed as the `lpw` console script.
+- `doc/`: design notes, namely `LPW.md`, `WATERFALL_LOGIC.md`,
+  `PARTICIPATION_CAP_LOGIC.md` and `PRIORITY_GROUPS.md`.
+- `tests/`: unittest-style test cases, run with pytest. `test_fixtures.py` holds the
+  shared fixtures.
+- Sample cap tables: `simple_captable.csv`, `sbda.csv`, `captable-3.csv` and `sq.csv`
+  (untracked) use the class format. `inv.csv` (untracked, real data) uses the investor
+  format. `captable.csv` and `captable_lpw_format.csv` use legacy formats.
 
 ## Commands
 
-### Running the Calculator
 ```bash
-python lp.py --cap_table captable.csv --prev_price <price> --new_price <price> --sale_prices <price1> <price2> ... --output <output_file> --format <csv|excel|html|md|txt>
+python cli.py simple_captable.csv --exit-values 5M 25M 50M 100M
+python cli.py inv.csv --exit-values 50M --report-by investors [--investor-detail | --investor-summary] [--full-names]
+# other flags: --summary, --detailed, --conversion-only, --conversion-algorithm {nash,heuristic,individual,collective}
 ```
 
-Example:
+Tests (there is no `tests/__init__.py`, so the test files' relative imports need importlib mode):
+
 ```bash
-python lp.py --cap_table captable.csv --prev_price 36.62 --new_price 9.41 --sale_prices 15000000 25000000 50000000 100000000 --output results.txt --format txt
+python -m pytest -q --import-mode=importlib tests
 ```
 
-### Missing Dependencies
-The project uses pandas and numpy but they're not in pyproject.toml. Install with:
-```bash
-pip install pandas numpy openpyxl
-```
+## Environment notes
 
-## Code Architecture
+- `.python-version` pins 3.15 (Homebrew), and `pyproject.toml` declares `>=3.8` with no
+  dependencies. Create the venv with `uv venv --python 3.15 .venv`. pytest is the only
+  dev dependency.
 
-The main logic is in `lp.py` with the following key components:
+## Known state (as of 2026-12-16)
 
-1. **Data Loading**: `load_cap_table()` reads CSV with columns:
-   - Series, Order, Shares, Price, LiqPrefMultiple, Participating, Convertible
+The suite has 24 failures and 134 passes. Commits `17af77e`, `a18462b` and `0decbfd`
+(HEAD) all give the same result, so this is long-standing drift and not a recent
+regression:
 
-2. **Anti-dilution**: `apply_anti_dilution()` adjusts share counts when new financing price is lower than previous
-
-3. **Liquidation Waterfall**: `run_liquidation_waterfall()` implements the distribution algorithm:
-   - First: Pay liquidation preferences by order
-   - Second: Distribute to participating preferred
-   - Third: Handle conversion decisions
-   - Fourth: Distribute remaining to common/converted shares
-
-4. **Export**: Supports CSV, Excel, HTML, Markdown, and text output formats
-
-## Development Notes
-
-- Python 3.13 project
-- No test suite or linting configuration currently exists
-- All files are currently untracked in git
-- The capitalization table CSV drives the share class definitions and liquidation order
+- `tests/test_cli.py` hard-codes the old checkout path `/Users/andrei/Developer/Python/liq-pref`.
+- The formatter tests expect `$5M`-style headers and other strings the formatters no
+  longer produce.
+- **A real output bug:** the waterfall table misaligns its columns. Rows print as
+  `$1.00       M$      1.14M`, so the `M` suffix is detached and there is no gap
+  between columns. See `format_waterfall_analysis`.
+- `test_core` expects 3 `PreferenceType`s, but WARRANT and OPTION were added later.
+- `test_priority_groups::test_zero_multiple_edge_case` gives 111,111 where 100,000
+  is expected. This may be a real logic issue, so check it before changing the test.
