@@ -51,9 +51,9 @@ python -m pytest -q --import-mode=importlib tests
 
 ## Environment notes
 
-- `.python-version` pins 3.13, and `pyproject.toml` declares `>=3.8` with no
-  dependencies. The local `.venv` points at a Homebrew Python 3.13 that has been
-  removed, so recreate it with `uv venv` before use. pytest is the only dev dependency.
+- `.python-version` pins 3.15 (Homebrew), and `pyproject.toml` declares `>=3.8` with no
+  dependencies. Create the venv with `uv venv --python 3.15 .venv`. pytest is the only
+  dev dependency.
 
 ## Known state (as of 2026-12-16)
 
