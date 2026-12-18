@@ -20,7 +20,9 @@ from liquidation_waterfall import (
     parse_cap_table_csv,
     AntiDilutionType,
     NewRoundTerms,
+    apply_new_round,
     build_investor_scenario,
+    solve_exit_for_moic,
     render_text,
     render_csv,
     render_svg,
@@ -33,6 +35,7 @@ from liquidation_waterfall import (
     format_investor_detail_analysis,
     format_investor_summary_report
 )
+from liquidation_waterfall.scenario_report import format_money, format_moic, text_table
 
 
 def parse_exit_values(exit_values: List[str]) -> List[float]:
@@ -147,6 +150,89 @@ def run_scenario(args, calculator, exit_values: List[float]) -> int:
     return 0
 
 
+def parse_target_moic(raw: str) -> float:
+    """Parse --target-moic as a positive number."""
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ScenarioArgumentError(f"Invalid --target-moic value: {raw!r}")
+    if not value > 0:
+        raise ScenarioArgumentError(f"--target-moic must be positive, got {raw!r}")
+    return value
+
+
+def run_solver(args, calculator) -> int:
+    """Solver mode: minimum exit at which --investor reaches --target-moic.
+
+    With --round-amount the solve runs on the post-round cap table, so the
+    investor's allocation in the round counts toward their invested basis.
+    """
+    try:
+        if not args.investor:
+            raise ScenarioArgumentError("--investor is required when --target-moic is given")
+        target_moic = parse_target_moic(args.target_moic)
+        invested = parse_amount('--invested', args.invested)
+        tolerance = parse_amount('--tolerance', args.tolerance)
+        round_label = None
+        if args.round_amount is not None:
+            terms = build_round_terms(args)
+            round_result = apply_new_round(calculator, terms)
+            calculator = round_result.calculator
+            round_label = (f"after {terms.class_name!r} ({format_money(terms.amount)} at "
+                           f"${round_result.price:,.4f}/share)")
+        result = solve_exit_for_moic(calculator, args.investor, target_moic, invested=invested,
+                                     algo=args.conversion_algorithm, tolerance=tolerance)
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+
+    sys.stdout.write(format_solve_result(result, target_moic, invested is not None,
+                                         round_label, args.conversion_algorithm))
+    return 0
+
+
+def format_solve_result(result, target_moic: float, invested_overridden: bool,
+                        round_label: Optional[str], algo: str) -> str:
+    """Plain-text solver report: inputs, required exit, achieved MOIC, payout by class."""
+    basis_source = "override" if invested_overridden else "from cap table"
+    items = [
+        ("Investor", result.investor),
+        ("Cap table", round_label or "current"),
+        ("Target MOIC", format_moic(target_moic)),
+        ("Invested basis", f"{format_money(result.invested)} ({basis_source})"),
+        ("Target payout", format_money(result.target_payout)),
+        ("Required exit", f"{format_money(result.exit_value)} (${result.exit_value:,.0f})"),
+        ("Payout at exit", format_money(result.payout)),
+        ("Achieved MOIC", format_moic(result.moic)),
+        ("Conversion algorithm", algo),
+    ]
+    label_width = max(len(label) for label, _ in items)
+    title = f"Target MOIC Solver: {result.investor}"
+    lines = [title, "=" * len(title), ""]
+    lines += [f"{label + ':':<{label_width + 1}}  {value}" for label, value in items]
+    rows = [[name, format_money(amount)] for name, amount in result.payout_by_class.items()]
+    lines += ["", "Payout by class at required exit"] + text_table(["Class", "Payout"], rows)
+    if result.non_monotonic:
+        lines += ["", "Warning: the investor's payout falls as the exit value rises somewhere at or "
+                      "below the required exit; the exit shown is the smallest that meets the target."]
+    return "\n".join(lines) + "\n"
+
+
+def add_solver_arguments(parser: argparse.ArgumentParser) -> None:
+    """Flags for target-MOIC solver mode, which --target-moic switches on."""
+    group = parser.add_argument_group(
+        'target MOIC solver',
+        'Find the minimum exit value at which --investor reaches a target MOIC. Enabled by '
+        '--target-moic. With --round-amount, solves on the cap table after the round.')
+    group.add_argument('--target-moic', metavar='X',
+                       help='Target multiple on invested capital (> 0); enables solver mode')
+    group.add_argument('--invested', metavar='AMT',
+                       help='Override the invested basis for MOIC (default: sum of the '
+                            'investor\'s holdings in the cap table)')
+    group.add_argument('--tolerance', metavar='AMT', default='1000',
+                       help='Precision of the solved exit value (default: 1000)')
+
+
 def add_scenario_arguments(parser: argparse.ArgumentParser) -> None:
     """Flags for new-round scenario mode, which --round-amount switches on."""
     group = parser.add_argument_group(
@@ -199,6 +285,8 @@ Examples:
   %(prog)s captable.csv --exit-values 100M --report-by investors
   %(prog)s inv.csv --investor "Acme Ventures" --round-amount 5M --pre-money 20M --investor-amount 1M
   %(prog)s inv.csv --investor "Acme Ventures" --round-amount 5M --round-price 8.5 --format html --output acme.html
+  %(prog)s investors.csv --investor "Acme Ventures" --target-moic 3
+  %(prog)s investors.csv --investor "Acme Ventures" --target-moic 2 --invested 1.5M --round-amount 5M --pre-money 20M --investor-amount 1M
 
 Conversion Algorithms:
   nash (default): Nash Equilibrium with cycle detection
@@ -286,6 +374,7 @@ Exit value formats:
     )
 
     add_scenario_arguments(parser)
+    add_solver_arguments(parser)
 
     args = parser.parse_args()
 
@@ -310,6 +399,9 @@ Exit value formats:
         if not calculator.share_classes:
             print("Warning: No share classes found in cap table", file=sys.stderr)
             return 1
+
+        if args.target_moic is not None:
+            return run_solver(args, calculator)
 
         if args.round_amount is not None:
             return run_scenario(args, calculator, exit_values)
