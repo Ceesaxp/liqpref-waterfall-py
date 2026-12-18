@@ -90,6 +90,33 @@ python cli.py captable.csv --conversion-algorithm heuristic # Fast approximation
 python cli.py captable.csv --conversion-algorithm individual # Independent decisions
 ```
 
+### Scenario modeling
+
+Model a hypothetical new financing round and see what it does to one investor's
+exit payouts. `--round-amount` switches the CLI into scenario mode. The report
+compares the investor's payout on today's cap table ("before") with the cap
+table after the round ("after"). The "after" table includes anti-dilution
+adjustments to existing preferred classes and any money the investor puts into
+the round.
+
+```bash
+# $5M round at a $20M pre-money; Acme Ventures puts in $1M of it
+python cli.py inv.csv --investor "Acme Ventures" --round-amount 5M --pre-money 20M \
+    --investor-amount 1M --exit-values 10M 25M 50M 100M
+
+# Fix the price instead, make the round 1.5x participating, and write an HTML report
+python cli.py inv.csv --investor "Acme Ventures" --round-amount 5M --round-price 3.50 \
+    --round-multiple 1.5 --round-participating --format html --output acme.html
+```
+
+Give exactly one of `--pre-money` or `--round-price`. The other round flags are
+`--round-name`, `--round-cap`, `--round-seniority` (the default is senior to all)
+and `--round-ad {None,WA,FR}`. `--format` takes `text` (the default), `csv`, `html`
+or `chart` (a standalone SVG). The investor must hold shares in the cap table or
+have an `--investor-amount`. From Python, use `NewRoundTerms` with
+`build_investor_scenario()` and one of `render_text`, `render_csv`, `render_svg` or
+`render_html`.
+
 ## CSV Format
 
 The library supports flexible CSV formats for cap tables:

@@ -47,6 +47,25 @@ from .formatters import (
     format_investor_summary_report
 )
 
+from .scenario import (
+    NewRoundTerms,
+    RoundResult,
+    AntiDilutionAdjustment,
+    apply_new_round,
+    fully_diluted_shares
+)
+
+from .scenario_report import (
+    ExitRow,
+    InvestorScenario,
+    investor_payout_by_class,
+    build_investor_scenario,
+    render_text,
+    render_csv,
+    render_svg,
+    render_html
+)
+
 __version__ = "1.0.0"
 __author__ = "Liquidation Waterfall Calculator"
 
@@ -63,5 +82,18 @@ __all__ = [
     "format_detailed_analysis",
     "format_investor_analysis",
     "format_investor_detail_analysis",
-    "format_investor_summary_report"
+    "format_investor_summary_report",
+    "NewRoundTerms",
+    "RoundResult",
+    "AntiDilutionAdjustment",
+    "apply_new_round",
+    "fully_diluted_shares",
+    "ExitRow",
+    "InvestorScenario",
+    "investor_payout_by_class",
+    "build_investor_scenario",
+    "render_text",
+    "render_csv",
+    "render_svg",
+    "render_html"
 ]

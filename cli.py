@@ -15,9 +15,16 @@ Usage:
 
 import argparse
 import sys
-from typing import List
+from typing import List, Optional
 from liquidation_waterfall import (
-    parse_cap_table_csv, 
+    parse_cap_table_csv,
+    AntiDilutionType,
+    NewRoundTerms,
+    build_investor_scenario,
+    render_text,
+    render_csv,
+    render_svg,
+    render_html,
     format_cap_table_summary,
     format_waterfall_analysis,
     format_conversion_analysis,
@@ -73,6 +80,107 @@ def parse_exit_values(exit_values: List[str]) -> List[float]:
     return parsed_values
 
 
+SCENARIO_RENDERERS = {
+    'text': render_text,
+    'csv': render_csv,
+    'html': render_html,
+    'chart': render_svg,
+}
+
+
+class ScenarioArgumentError(ValueError):
+    """Invalid or inconsistent scenario-mode flags."""
+
+
+def parse_amount(flag: str, raw: Optional[str]) -> Optional[float]:
+    """Parse one 15M / 1.5B / 500K style amount, naming the flag on error."""
+    if raw is None:
+        return None
+    try:
+        return parse_exit_values([raw])[0]
+    except ValueError:
+        raise ScenarioArgumentError(f"Invalid {flag} value: {raw!r}")
+
+
+def build_round_terms(args) -> NewRoundTerms:
+    """Translate scenario-mode flags into NewRoundTerms, validating flag combinations."""
+    if not args.investor:
+        raise ScenarioArgumentError("--investor is required when --round-amount is given")
+    if (args.pre_money is None) == (args.round_price is None):
+        raise ScenarioArgumentError("Give exactly one of --pre-money or --round-price")
+    investor_amount = parse_amount('--investor-amount', args.investor_amount) or 0.0
+    return NewRoundTerms(
+        amount=parse_amount('--round-amount', args.round_amount),
+        pre_money=parse_amount('--pre-money', args.pre_money),
+        price=parse_amount('--round-price', args.round_price),
+        class_name=args.round_name,
+        preference_multiple=args.round_multiple,
+        participating=args.round_participating,
+        participation_cap=args.round_cap,
+        seniority=args.round_seniority,
+        anti_dilution_type=AntiDilutionType(args.round_ad),
+        allocations={args.investor: investor_amount} if investor_amount else {},
+    )
+
+
+def run_scenario(args, calculator, exit_values: List[float]) -> int:
+    """Scenario mode: one investor's payouts before vs after a new round."""
+    try:
+        terms = build_round_terms(args)
+        scenario = build_investor_scenario(calculator, terms, args.investor, exit_values,
+                                           args.conversion_algorithm)
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+
+    output = SCENARIO_RENDERERS[args.format](scenario)
+    if args.output:
+        try:
+            with open(args.output, 'w', encoding='utf-8', newline='') as f:
+                f.write(output)
+        except OSError as e:
+            print(f"Error writing '{args.output}': {e}", file=sys.stderr)
+            return 1
+        print(f"Wrote {args.output}", file=sys.stderr)
+    else:
+        sys.stdout.write(output)
+    return 0
+
+
+def add_scenario_arguments(parser: argparse.ArgumentParser) -> None:
+    """Flags for new-round scenario mode, which --round-amount switches on."""
+    group = parser.add_argument_group(
+        'new-round scenario',
+        'Compare one investor\'s payouts on today\'s cap table with the cap table after a '
+        'hypothetical financing round. Enabled by --round-amount. Amounts accept 15M, 1.5B, 500K.')
+    group.add_argument('--investor', metavar='NAME',
+                       help='Investor to report on (required in scenario mode)')
+    group.add_argument('--round-amount', metavar='AMT',
+                       help='Total new money raised in the round; enables scenario mode')
+    group.add_argument('--pre-money', metavar='AMT',
+                       help='Pre-money valuation; price = pre-money / fully diluted shares')
+    group.add_argument('--round-price', metavar='PRICE',
+                       help='Price per share of the new round (instead of --pre-money)')
+    group.add_argument('--investor-amount', metavar='AMT', default='0',
+                       help='How much --investor puts into the round (default: 0)')
+    group.add_argument('--round-name', default='New Round',
+                       help='Name of the new share class (default: "New Round")')
+    group.add_argument('--round-multiple', type=float, default=1.0,
+                       help='Liquidation preference multiple of the new class (default: 1.0)')
+    group.add_argument('--round-participating', action='store_true',
+                       help='Make the new class participating preferred')
+    group.add_argument('--round-cap', type=float, default=None,
+                       help='Participation cap multiple of the new class (default: none)')
+    group.add_argument('--round-seniority', type=int, default=None,
+                       help='Stack order of the new class (default: senior to all)')
+    group.add_argument('--round-ad', choices=['None', 'WA', 'FR'], default='WA',
+                       help='Anti-dilution protection of the new class (default: WA)')
+    group.add_argument('--format', choices=sorted(SCENARIO_RENDERERS), default='text',
+                       help='Scenario output format; chart is an SVG (default: text)')
+    group.add_argument('--output', metavar='PATH',
+                       help='Write scenario output to PATH instead of stdout')
+
+
 def main():
     """Main command line interface."""
     parser = argparse.ArgumentParser(
@@ -89,6 +197,8 @@ Examples:
   %(prog)s captable.csv --report-by investors --investor-summary
   %(prog)s captable.csv --report-by investors --investor-summary --full-names
   %(prog)s captable.csv --exit-values 100M --report-by investors
+  %(prog)s inv.csv --investor "Acme Ventures" --round-amount 5M --pre-money 20M --investor-amount 1M
+  %(prog)s inv.csv --investor "Acme Ventures" --round-amount 5M --round-price 8.5 --format html --output acme.html
 
 Conversion Algorithms:
   nash (default): Nash Equilibrium with cycle detection
@@ -175,6 +285,8 @@ Exit value formats:
              '(only applicable with --investor-summary)'
     )
 
+    add_scenario_arguments(parser)
+
     args = parser.parse_args()
 
     try:
@@ -198,6 +310,9 @@ Exit value formats:
         if not calculator.share_classes:
             print("Warning: No share classes found in cap table", file=sys.stderr)
             return 1
+
+        if args.round_amount is not None:
+            return run_scenario(args, calculator, exit_values)
 
         # Show cap table summary if requested
         if args.summary:
