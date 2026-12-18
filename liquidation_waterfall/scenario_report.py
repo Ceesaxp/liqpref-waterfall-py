@@ -75,8 +75,8 @@ def build_investor_scenario(calculator: WaterfallCalculator, terms: NewRoundTerm
 
     result = apply_new_round(calculator, terms)
     after = result.calculator
-    before_invested = _investor_invested(calculator, investor)
-    after_invested = _investor_invested(after, investor)
+    before_invested = investor_invested(calculator, investor)
+    after_invested = investor_invested(after, investor)
     before_shares = _investor_shares(calculator, investor)
     after_shares = _investor_shares(after, investor)
 
@@ -129,7 +129,8 @@ def _investor_shares(calculator: WaterfallCalculator, investor: str) -> int:
     return sum(h.shares for h in _all_holdings(calculator, investor))
 
 
-def _investor_invested(calculator: WaterfallCalculator, investor: str) -> float:
+def investor_invested(calculator: WaterfallCalculator, investor: str) -> float:
+    """Sum of `invested` over all of the investor's holdings."""
     return sum(h.invested for h in _all_holdings(calculator, investor))
 
 
