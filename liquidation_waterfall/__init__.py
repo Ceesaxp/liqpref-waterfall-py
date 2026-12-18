@@ -55,6 +55,17 @@ from .scenario import (
     fully_diluted_shares
 )
 
+from .scenario_report import (
+    ExitRow,
+    InvestorScenario,
+    investor_payout_by_class,
+    build_investor_scenario,
+    render_text,
+    render_csv,
+    render_svg,
+    render_html
+)
+
 __version__ = "1.0.0"
 __author__ = "Liquidation Waterfall Calculator"
 
@@ -76,5 +87,13 @@ __all__ = [
     "RoundResult",
     "AntiDilutionAdjustment",
     "apply_new_round",
-    "fully_diluted_shares"
+    "fully_diluted_shares",
+    "ExitRow",
+    "InvestorScenario",
+    "investor_payout_by_class",
+    "build_investor_scenario",
+    "render_text",
+    "render_csv",
+    "render_svg",
+    "render_html"
 ]

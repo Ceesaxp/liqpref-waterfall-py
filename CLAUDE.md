@@ -26,6 +26,10 @@ prices, priority groups, and conversion decisions.
 - `liquidation_waterfall/formatters.py`: plain-text reports. These are the cap table
   summary, the waterfall, conversion, detailed and investor analyses, the investor
   detail and the investor summary report.
+- `liquidation_waterfall/scenario.py` and `scenario_report.py`: new-round modeling.
+  `apply_new_round(calculator, NewRoundTerms)` returns a post-round calculator with
+  anti-dilution applied. `build_investor_scenario()` compares one investor's payouts
+  before and after, and `render_text`/`render_csv`/`render_svg`/`render_html` format it.
 - `cli.py`: argparse front end. It is also exposed as the `lpw` console script.
 - `doc/`: design notes, namely `LPW.md`, `WATERFALL_LOGIC.md`,
   `PARTICIPATION_CAP_LOGIC.md` and `PRIORITY_GROUPS.md`.
@@ -40,6 +44,7 @@ prices, priority groups, and conversion decisions.
 ```bash
 python cli.py simple_captable.csv --exit-values 5M 25M 50M 100M
 python cli.py inv.csv --exit-values 50M --report-by investors [--investor-detail | --investor-summary] [--full-names]
+python cli.py inv.csv --investor "Acme Ventures" --round-amount 5M --pre-money 20M --investor-amount 1M [--format text|csv|html|chart --output PATH]
 # other flags: --summary, --detailed, --conversion-only, --conversion-algorithm {nash,heuristic,individual,collective}
 ```
 
@@ -55,10 +60,10 @@ python -m pytest -q --import-mode=importlib tests
   dependencies. Create the venv with `uv venv --python 3.15 .venv`. pytest is the only
   dev dependency.
 
-## Known state (as of 2026-12-16)
+## Known state (as of 2026-12-18)
 
-The suite has 24 failures and 134 passes. Commits `17af77e`, `a18462b` and `0decbfd`
-(HEAD) all give the same result, so this is long-standing drift and not a recent
+The suite has 24 failures and 196 passes. The same 24 tests also fail at commits
+`17af77e`, `a18462b` and `0decbfd`, so they reflect long-standing drift, not a recent
 regression:
 
 - `tests/test_cli.py` hard-codes the old checkout path `/Users/andrei/Developer/Python/liq-pref`.
