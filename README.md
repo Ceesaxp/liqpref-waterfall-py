@@ -117,6 +117,32 @@ have an `--investor-amount`. From Python, use `NewRoundTerms` with
 `build_investor_scenario()` and one of `render_text`, `render_csv`, `render_svg` or
 `render_html`.
 
+### Target MOIC solver
+
+Work backwards from a return target: the smallest exit value at which one
+investor's payout reaches a given MOIC. `--target-moic` switches the CLI into
+solver mode and needs `--investor`.
+
+```bash
+# What exit gets Acme Ventures to 3x on what it put in?
+python cli.py investors.csv --investor "Acme Ventures" --target-moic 3
+
+# Measure 2x against a $1.5M acquisition cost instead of the cap table's invested amount
+python cli.py investors.csv --investor "Acme Ventures" --target-moic 2 --invested 1.5M
+
+# Solve on the cap table after a new round; the round allocation counts toward invested
+python cli.py investors.csv --investor "Acme Ventures" --target-moic 2 \
+    --round-amount 5M --pre-money 20M --investor-amount 1M
+```
+
+The report shows the invested basis, the required exit, the payout and MOIC at
+that exit and the payout by class. `--tolerance` (default `1000`) sets how
+closely the exit is pinned down. Payouts are not always monotonic in exit value
+(conversion decisions can make them dip); the solver scans a grid before
+bisecting so it returns the *smallest* qualifying exit, and prints a warning
+when it sees a dip at or below that exit. From Python, use `solve_exit_for_moic()` or
+`solve_exit_for_payout()`, which return a `SolveResult`.
+
 ## CSV Format
 
 The library supports flexible CSV formats for cap tables:

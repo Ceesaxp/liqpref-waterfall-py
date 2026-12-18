@@ -66,6 +66,13 @@ from .scenario_report import (
     render_html
 )
 
+from .solver import (
+    SolveResult,
+    investor_payout,
+    solve_exit_for_payout,
+    solve_exit_for_moic
+)
+
 __version__ = "1.0.0"
 __author__ = "Liquidation Waterfall Calculator"
 
@@ -95,5 +102,9 @@ __all__ = [
     "render_text",
     "render_csv",
     "render_svg",
-    "render_html"
+    "render_html",
+    "SolveResult",
+    "investor_payout",
+    "solve_exit_for_payout",
+    "solve_exit_for_moic"
 ]

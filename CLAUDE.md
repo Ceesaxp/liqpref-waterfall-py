@@ -30,6 +30,10 @@ prices, priority groups, and conversion decisions.
   `apply_new_round(calculator, NewRoundTerms)` returns a post-round calculator with
   anti-dilution applied. `build_investor_scenario()` compares one investor's payouts
   before and after, and `render_text`/`render_csv`/`render_svg`/`render_html` format it.
+- `liquidation_waterfall/solver.py`: reverse assessment. `solve_exit_for_payout()` and
+  `solve_exit_for_moic()` find the minimum exit at which an investor reaches a target
+  payout or MOIC (grid scan, then bisection, so non-monotonic payouts are handled) and
+  return a `SolveResult`.
 - `cli.py`: argparse front end. It is also exposed as the `lpw` console script.
 - `doc/`: design notes, namely `LPW.md`, `WATERFALL_LOGIC.md`,
   `PARTICIPATION_CAP_LOGIC.md` and `PRIORITY_GROUPS.md`.
@@ -45,6 +49,7 @@ prices, priority groups, and conversion decisions.
 python cli.py simple_captable.csv --exit-values 5M 25M 50M 100M
 python cli.py inv.csv --exit-values 50M --report-by investors [--investor-detail | --investor-summary] [--full-names]
 python cli.py inv.csv --investor "Acme Ventures" --round-amount 5M --pre-money 20M --investor-amount 1M [--format text|csv|html|chart --output PATH]
+python cli.py investors.csv --investor "Acme Ventures" --target-moic 3 [--invested 1.5M] [--tolerance 1000] [--round-amount 5M --pre-money 20M ...]
 # other flags: --summary, --detailed, --conversion-only, --conversion-algorithm {nash,heuristic,individual,collective}
 ```
 
